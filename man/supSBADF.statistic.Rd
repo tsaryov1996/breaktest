@@ -2,7 +2,7 @@
 % Please edit documentation in R/uroot.sb.GSADF.R
 \name{supSBADF.statistic}
 \alias{supSBADF.statistic}
-\title{Calculate superior sign-based SADF statistic.}
+\title{Supremum of the sign-based ADF statistics}
 \usage{
 supSBADF.statistic(y, trim = 0.01 + 1.8/sqrt(length(y)), generalized = FALSE)
 }
@@ -15,20 +15,16 @@ supSBADF.statistic(y, trim = 0.01 + 1.8/sqrt(length(y)), generalized = FALSE)
 }
 \value{
 A list of
-\item{y}{},
-\item{trim}{},
-\item{C.t}{the cumulative sum of "signs" (1 or -1) of the first difference of \code{y},}
-\item{SBADF.values}{series of sign-based ADF statistics,}
-\item{supSBADF.value}{the maximum of \code{SBADF.values}.}
+\item{SBADF.values}{Sign-based ADF statistics for the tested windows.}
+\item{statistic}{The maximum of \code{SBADF.values}.}
 }
 \description{
-Calculate superior sign-based SADF statistic.
+Supremum of the sign-based ADF statistics
 }
 \references{
-Harvey, David I., Stephen J. Leybourne, and Yang Zu.
-“Sign-Based Unit Root Tests for Explosive Financial Bubbles in the Presence
-of Deterministically Time-Varying Volatility.”
-Econometric Theory 36, no. 1 (February 2020): 122–69.
+Harvey, D. I., S. J. Leybourne, and Y. Zu (2020).
+Sign-Based Unit Root Tests for Explosive Financial Bubbles in the Presence
+of Deterministically Time-Varying Volatility. Econometric Theory 36, 122--169.
 https://doi.org/10.1017/S0266466619000057.
 }
 \keyword{internal}
