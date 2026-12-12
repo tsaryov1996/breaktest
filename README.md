@@ -23,6 +23,23 @@ Due to the fact that this package is not in CRAN yet you need to the following.
    ```
 
 
+## Dating multiple explosive episodes
+
+`bubble.dates.PSY()` returns the start and end of each detected explosive
+episode. An episode still active at the last observation has `ongoing = TRUE`
+and an `NA` end date.
+
+```r
+set.seed(42)
+fit <- bubble.dates.PSY(y, time = dates)
+fit$episodes
+tail(fit$profile)
+```
+
+Omit `time` to use the series index. `fit$profile` shows the BSADF statistic
+and its simulated critical value on each date. See `?bubble.dates.PSY` for
+a runnable example and the calibration assumptions.
+
 ## Dating a single bubble
 
 `bubble.dates.NBCN()` estimates the emergence, collapse and market recovery dates.

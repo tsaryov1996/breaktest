@@ -1,0 +1,235 @@
+#' Date multiple explosive episodes with the PSY procedure
+#'
+#' Apply the right-tailed GSADF test and date episodes using the backward SADF
+#' (BSADF) sequence of Phillips, Shi and Yu (2015).
+#'
+#' @param y A finite numeric vector, univariate `ts`, or one-column numeric
+#'   matrix with at least four observations in chronological order.
+#' @param time Optional strictly increasing numeric, Date or POSIXct vector,
+#'   with one value per observation. Defaults to the time index of a `ts`
+#'   or to row numbers. Dates label observations; all windows use row counts.
+#' @param min.window Minimum number of regression equations in a window.
+#'   The default is `floor((0.01 + 1.8 / sqrt(N)) * N)`, where `N` is the
+#'   number of levels. The first tested endpoint is row `min.window + 1`.
+#' @param min.duration Minimum number of consecutive threshold exceedances
+#'   to report an episode. Defaults to `round(log(N))`.
+#' @param alpha Significance level in (0, 1). Default is 0.05.
+#' @param iter Number of Monte Carlo simulations. Use [set.seed()] before
+#'   calling the function to reproduce the simulated critical values.
+#'
+#' @details
+#' Each window fits a regression of first differences on an intercept and
+#' the lagged level, without additional lags. BSADF is the maximum
+#' right-tailed t-statistic over the windows ending at a given observation.
+#' GSADF is its maximum over all tested endpoints. Windows with unidentified
+#' coefficients or numerically zero residual variance are omitted. An
+#' endpoint with no usable windows has an NA statistic.
+#'
+#' Independent Gaussian random walks with the same sample size and window
+#' rule provide the global GSADF critical value and one BSADF critical value
+#' for each tested endpoint. This calibration assumes uncorrelated,
+#' homoskedastic innovations. An episode is reported only if the global test
+#' rejects and its run of strict BSADF exceedances is long enough.
+#'
+#' `start` is the first row above the threshold, and `end` is the first row
+#' at or below it after the run. `duration` counts the rows above the threshold.
+#' An episode reaching the last observation is marked `ongoing` and has an
+#' NA end. If the endpoint after a run is untestable, its end is also NA.
+#' An episode describes explosive dynamics in the supplied series.
+#'
+#' @return An object of class `bt_bubbleDatesPSY` containing:
+#' * `episodes`: a data frame with `start`, `end`, `start.time`, `end.time`,
+#'   `duration`, and `ongoing`. It has zero rows when no episode is reported.
+#' * `profile`: a data frame with `row`, `time`, `statistic` (BSADF), and
+#'   `critical.value`. Untested rows are retained with NA entries.
+#' * `GSADF.value`, `GSADF.cr.value`, `is.explosive`: the global statistic,
+#'   its critical value, and the decision.
+#' * `min.window`, `min.duration`, `alpha`, `iter`: the settings used.
+#'
+#' @references
+#' Phillips, P. C. B., S. Shi, and J. Yu (2015).
+#' Testing for Multiple Bubbles: Historical Episodes of Exuberance and
+#' Collapse in the S&P 500. International Economic Review 56, 1043--1078.
+#' \url{https://doi.org/10.1111/iere.12132}.
+#'
+#' @examples
+#' set.seed(42)
+#' y <- numeric(100)
+#' y[1] <- 40
+#' phi <- rep(c(1, 1.06, 0.90, 1, 1.06), c(30, 20, 10, 19, 20))
+#' for (t in seq_along(phi)) y[t + 1] <- phi[t] * y[t] + rnorm(1)
+#' dates <- seq(as.Date("2000-01-01"), by = "month", length.out = length(y))
+#' fit <- bubble.dates.PSY(y, time = dates, iter = 199)
+#' fit$episodes
+#'
+#' @export
+bubble.dates.PSY <- function(
+  y,
+  time = NULL,
+  min.window = NULL,
+  min.duration = NULL,
+  alpha = 0.05,
+  iter = 999L
+) {
+  if (!is.numeric(y) || is.complex(y) ||
+      (!is.null(dim(y)) && (length(dim(y)) != 2L || ncol(y) != 1L)) ||
+      length(y) < 4L || any(!is.finite(y))) {
+    stop("'y' must contain at least four finite numeric observations in one series.")
+  }
+  N <- length(y)
+
+  if (is.null(time)) {
+    time <- if (stats::is.ts(y)) as.numeric(stats::time(y)) else seq_len(N)
+  }
+  if (!(is.numeric(time) || inherits(time, "Date") || inherits(time, "POSIXct")) ||
+      is.complex(time) || !is.null(dim(time)) || length(time) != N ||
+      any(!is.finite(as.numeric(time))) || any(diff(as.numeric(time)) <= 0)) {
+    stop("'time' must contain one finite, strictly increasing numeric, Date or POSIXct value per observation.")
+  }
+
+  is.scalar <- function(x) {
+    is.numeric(x) && !is.complex(x) && length(x) == 1L && is.finite(x)
+  }
+  is.count <- function(x, lower, upper) {
+    is.scalar(x) && x >= lower && x <= upper && x == floor(x)
+  }
+
+  if (is.null(min.window)) min.window <- floor((0.01 + 1.8 / sqrt(N)) * N)
+  if (!is.count(min.window, 3L, N - 1L)) {
+    stop("'min.window' must be an integer between 3 and length(y) - 1.")
+  }
+  if (is.null(min.duration)) min.duration <- round(log(N))
+  if (!is.count(min.duration, 1L, N)) {
+    stop("'min.duration' must be an integer between 1 and length(y).")
+  }
+  if (!is.scalar(alpha) || alpha <= 0 || alpha >= 1) {
+    stop("'alpha' must be a single number in (0, 1).")
+  }
+  if (!is.count(iter, 1L, .Machine$integer.max)) {
+    stop("'iter' must be a positive integer.")
+  }
+
+  y <- as.numeric(y)
+  min.window <- as.integer(min.window)
+  min.duration <- as.integer(min.duration)
+  iter <- as.integer(iter)
+  bsadf <- .psy.bsadf(y, min.window)
+  if (all(is.na(bsadf))) stop("No PSY window has an estimable DF statistic.")
+
+  simulated <- matrix(NA_real_, nrow = length(bsadf), ncol = iter)
+  for (i in seq_len(iter)) {
+    simulated[, i] <- .psy.bsadf(cumsum(rnorm(N)), min.window)
+  }
+  bsadf.critical <- apply(simulated, 1L, quantile, probs = 1 - alpha, names = FALSE)
+  gsadf.critical <- quantile(apply(simulated, 2L, max), 1 - alpha, names = FALSE)
+  gsadf <- max(bsadf, na.rm = TRUE)
+  is.explosive <- gsadf > gsadf.critical
+
+  profile <- data.frame(
+    row = seq_len(N),
+    time = time,
+    statistic = c(rep(NA_real_, min.window), bsadf),
+    critical.value = c(rep(NA_real_, min.window), bsadf.critical)
+  )
+  exceeds <- profile$statistic > profile$critical.value
+  episodes <- .psy.episodes(exceeds & is.explosive, time, min.duration)
+
+  result <- list(
+    episodes = episodes,
+    profile = profile,
+    GSADF.value = gsadf,
+    GSADF.cr.value = gsadf.critical,
+    is.explosive = is.explosive,
+    min.window = min.window,
+    min.duration = min.duration,
+    alpha = alpha,
+    iter = iter
+  )
+  class(result) <- "bt_bubbleDatesPSY"
+  result
+}
+
+# Keep the regression sums for each window start and update them as the end moves.
+.psy.bsadf <- function(y, min.window) {
+  # Translation and scaling leave the slope t-statistic unchanged.
+  centered <- y - y[1L]
+  if (any(!is.finite(centered))) centered <- y / max(abs(y))
+  scale <- max(abs(centered))
+  n.equations <- length(y) - 1L
+  n.endpoints <- n.equations - min.window + 1L
+  bsadf <- rep(NA_real_, n.endpoints)
+  if (scale == 0) return(bsadf)
+
+  levels <- centered / scale
+  # Differencing after rescaling can turn constant increments into roundoff noise.
+  changes <- diff(y)
+  if (any(!is.finite(changes))) changes <- diff(y / 2)
+  changes <- changes / max(abs(changes))
+  mean.level <- mean.change <- numeric(n.endpoints)
+  ss.level <- ss.change <- cross <- numeric(n.endpoints)
+  for (last.eq in seq_len(n.equations)) {
+    starts <- seq_len(min(last.eq, n.endpoints))
+    width <- last.eq - starts + 1L
+    # Equation i uses level y[i] to explain the change from y[i] to y[i + 1].
+    level.diff <- levels[last.eq] - mean.level[starts]
+    change.diff <- changes[last.eq] - mean.change[starts]
+    weight <- (width - 1L) / width
+    mean.level[starts] <- mean.level[starts] + level.diff / width
+    mean.change[starts] <- mean.change[starts] + change.diff / width
+    ss.level[starts] <- ss.level[starts] + weight * level.diff^2
+    ss.change[starts] <- ss.change[starts] + weight * change.diff^2
+    cross[starts] <- cross[starts] + weight * level.diff * change.diff
+
+    if (last.eq < min.window) next
+    endpoint <- last.eq - min.window + 1L
+    candidates <- seq_len(endpoint)
+    candidates <- candidates[ss.level[candidates] > 0 & ss.change[candidates] > 0]
+    # In a simple regression with an intercept, t = r * sqrt((n - 2) / (1 - r^2)).
+    corr <- cross[candidates] / sqrt(ss.level[candidates]) / sqrt(ss.change[candidates])
+    residual.share <- 1 - corr^2
+    df <- last.eq - candidates - 1L
+    regular <- residual.share > sqrt(.Machine$double.eps)
+    t.values <- rep(NA_real_, length(candidates))
+    t.values[regular] <- corr[regular] * sqrt(df[regular] / residual.share[regular])
+    # Near a perfect fit, subtracting r^2 from 1 loses the residual variance.
+    for (i in which(!regular)) {
+      rows <- seq.int(candidates[i], last.eq)
+      t.values[i] <- .psy.slope.t(levels[rows], changes[rows])
+    }
+    if (any(is.finite(t.values))) bsadf[endpoint] <- max(t.values, na.rm = TRUE)
+  }
+  bsadf
+}
+
+.psy.slope.t <- function(x, dy) {
+  x <- x - mean(x)
+  dy <- dy - mean(dy)
+  x.norm <- sqrt(sum(x^2))
+  if (x.norm == 0) return(NA_real_)
+  x <- x / x.norm
+  slope <- sum(x * dy)
+  residual.norm <- sqrt(sum((dy - slope * x)^2))
+  if (residual.norm <= 32 * .Machine$double.eps * sqrt(sum(dy^2))) return(NA_real_)
+  slope * sqrt(length(x) - 2L) / residual.norm
+}
+
+.psy.episodes <- function(exceeds, time, min.duration) {
+  runs <- rle(!is.na(exceeds) & exceeds)
+  keep <- runs$values & runs$lengths >= min.duration
+  duration <- runs$lengths[keep]
+  last.above <- cumsum(runs$lengths)[keep]
+  start <- last.above - duration + 1L
+  ongoing <- last.above == length(time)
+  # The run ends on the first observation at or below the threshold.
+  end <- last.above + 1L
+  end[ongoing | is.na(exceeds[end])] <- NA_integer_
+
+  data.frame(
+    start = start,
+    end = end,
+    start.time = time[start],
+    end.time = time[end],
+    duration = duration,
+    ongoing = ongoing
+  )
+}
