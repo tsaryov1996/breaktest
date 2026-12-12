@@ -161,7 +161,10 @@ bubble.dates.PSY <- function(
   if (scale == 0) return(bsadf)
 
   levels <- centered / scale
-  changes <- diff(levels)
+  # Differencing after rescaling can turn constant increments into roundoff noise.
+  changes <- diff(y)
+  if (any(!is.finite(changes))) changes <- diff(y / 2)
+  changes <- changes / max(abs(changes))
   mean.level <- mean.change <- numeric(n.endpoints)
   ss.level <- ss.change <- cross <- numeric(n.endpoints)
   for (last.eq in seq_len(n.equations)) {
@@ -184,15 +187,30 @@ bubble.dates.PSY <- function(
     # In a simple regression with an intercept, t = r * sqrt((n - 2) / (1 - r^2)).
     corr <- cross[candidates] / sqrt(ss.level[candidates]) / sqrt(ss.change[candidates])
     residual.share <- 1 - corr^2
-    usable <- residual.share > 32 * .Machine$double.eps
-    if (any(usable)) {
-      width <- last.eq - candidates[usable] + 1L
-      df <- width - 2L
-      t.values <- corr[usable] * sqrt(df / residual.share[usable])
-      bsadf[endpoint] <- max(t.values)
+    df <- last.eq - candidates - 1L
+    regular <- residual.share > sqrt(.Machine$double.eps)
+    t.values <- rep(NA_real_, length(candidates))
+    t.values[regular] <- corr[regular] * sqrt(df[regular] / residual.share[regular])
+    # Near a perfect fit, subtracting r^2 from 1 loses the residual variance.
+    for (i in which(!regular)) {
+      rows <- seq.int(candidates[i], last.eq)
+      t.values[i] <- .psy.slope.t(levels[rows], changes[rows])
     }
+    if (any(is.finite(t.values))) bsadf[endpoint] <- max(t.values, na.rm = TRUE)
   }
   bsadf
+}
+
+.psy.slope.t <- function(x, dy) {
+  x <- x - mean(x)
+  dy <- dy - mean(dy)
+  x.norm <- sqrt(sum(x^2))
+  if (x.norm == 0) return(NA_real_)
+  x <- x / x.norm
+  slope <- sum(x * dy)
+  residual.norm <- sqrt(sum((dy - slope * x)^2))
+  if (residual.norm <= 32 * .Machine$double.eps * sqrt(sum(dy^2))) return(NA_real_)
+  slope * sqrt(length(x) - 2L) / residual.norm
 }
 
 .psy.episodes <- function(exceeds, time, min.duration) {

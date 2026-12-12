@@ -80,3 +80,16 @@ expect.error(bubble.dates.PSY(y, min.duration = 0), "'min.duration'")
 expect.error(bubble.dates.PSY(y, alpha = 1), "'alpha'")
 expect.error(bubble.dates.PSY(y, iter = 1.5), "'iter'")
 expect.error(bubble.dates.PSY(rep(1, 10)), "No PSY window")
+
+# A linear trend has constant increments. A geometric series fits the DF
+# regression exactly. Neither has residual variance for a t-statistic.
+expect.error(bubble.dates.PSY(1:100), "No PSY window")
+expect.error(bubble.dates.PSY(2^(0:49)), "No PSY window")
+
+# A small amount of noise makes an otherwise geometric path estimable.
+set.seed(11)
+y <- 1.06^(0:49) + rnorm(50, sd = 1e-9)
+fit <- bubble.dates.PSY(y, min.window = 13L, iter = 19L)
+expected <- reference.bsadf(y, 13L)
+observed <- fit$profile$statistic[14:50]
+stopifnot(fit$is.explosive, all(abs(observed - expected) < 1e-7 * abs(expected)))
