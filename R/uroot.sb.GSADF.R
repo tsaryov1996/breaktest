@@ -51,9 +51,8 @@ uroot.sb.GSADF <- function(
 ) {
   N <- length(y)
 
-  ## Find supSBADF_value.
   supSBADF.model <- supSBADF.statistic(y, trim)
-  supSBADF.value <- supSBADF.model$supSBADF.value
+  supSBADF.value <- supSBADF.model$statistic
 
   ## Do parallel.
   cores <- detectCores()
@@ -146,7 +145,7 @@ uroot.sb.GSADF <- function(
     urs = urs,
     seed = seed,
     SBADF.values = supSBADF.model$SBADF.values,
-    supSBADF.value = supSBADF.model$supSBADF_value,
+    supSBADF.value = supSBADF.value,
     supSBADF.bootstrap.values = supSBADF.bootstrap.values,
     supSBADF.cr.value = supSBADF.cr.value,
     p.value = p.value,
@@ -175,24 +174,20 @@ uroot.sb.GSADF <- function(
 
 
 #' @title
-#' Calculate superior sign-based SADF statistic.
+#' Supremum of the sign-based ADF statistics
 #'
 #' @param y The series of interest.
 #' @param trim Trimming parameter to determine the lower and upper bounds.
 #' @param generalized Whether to calculate generalized statistic value.
 #'
 #' @return A list of
-#' \item{y}{},
-#' \item{trim}{},
-#' \item{C.t}{the cumulative sum of "signs" (1 or -1) of the first difference of `y`,}
-#' \item{SBADF.values}{series of sign-based ADF statistics,}
-#' \item{supSBADF.value}{the maximum of `SBADF.values`.}
+#' \item{SBADF.values}{Sign-based ADF statistics for the tested windows.}
+#' \item{statistic}{The maximum of `SBADF.values`.}
 #'
 #' @references
-#' Harvey, David I., Stephen J. Leybourne, and Yang Zu.
-#' “Sign-Based Unit Root Tests for Explosive Financial Bubbles in the Presence
-#' of Deterministically Time-Varying Volatility.”
-#' Econometric Theory 36, no. 1 (February 2020): 122–69.
+#' Harvey, D. I., S. J. Leybourne, and Y. Zu (2020).
+#' Sign-Based Unit Root Tests for Explosive Financial Bubbles in the Presence
+#' of Deterministically Time-Varying Volatility. Econometric Theory 36, 122--169.
 #' https://doi.org/10.1017/S0266466619000057.
 #'
 #' @keywords internal
