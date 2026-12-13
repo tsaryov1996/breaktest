@@ -68,13 +68,7 @@ print.bt_bubbleDates <- function(x, ...) {
 #' @exportS3Method
 print.bt_bubbleDatesPSY <- function(x, ...) {
   cat("PSY bubble dates\n")
-  cat("GSADF statistic:", x$GSADF.value, "  Critical value:", x$GSADF.cr.value, "\n")
-  if (nrow(x$episodes) > 0L) {
-    print(x$episodes, ...)
-  } else {
-    cat("No explosive episodes detected.\n")
-  }
-  invisible(x)
+  .print.bubble.episodes(x, ...)
 }
 
 
@@ -83,9 +77,16 @@ print.bt_bubbleDatesPSY <- function(x, ...) {
 #' @exportS3Method
 print.bt_bubbleDatesHLW <- function(x, ...) {
   cat("HLW bubble dates\n")
+  .print.bubble.episodes(x, ...)
+}
+
+
+.print.bubble.episodes <- function(x, ...) {
   cat("GSADF statistic:", x$GSADF.value, "  Critical value:", x$GSADF.cr.value, "\n")
   if (nrow(x$episodes) > 0L) {
     print(x$episodes, ...)
+  } else if (x$is.explosive) {
+    cat("No episodes met the dating criteria.\n")
   } else {
     cat("No explosive episodes detected.\n")
   }

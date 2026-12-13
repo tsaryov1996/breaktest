@@ -5,17 +5,18 @@
 #'
 #' @inheritParams bubble.dates.PSY
 #' @param y A finite numeric vector, univariate `ts`, or one-column numeric
-#'   matrix in chronological order.
+#'   matrix in chronological order. At least six observations are required
+#'   for `lag = 1` and four for `lag = 0`.
 #' @param min.window Minimum number of usable regression equations in a window.
 #'   The default is `floor((0.01 + 1.8 / sqrt(N)) * N)` for `N` levels.
 #'   The first tested endpoint is row `min.window + lag + 1`.
 #' @param min.duration Minimum number of consecutive BSADF exceedances.
 #'   Defaults to `ceiling(log(length(y)))`.
-#' @param trim Minimum length of the initial unit-root regime and an
-#'   intermediate explosive regime, as a fraction of each date window.
-#'   The intermediate collapse uses half this
+#' @param trim Fraction of each window in (0, 0.5). Defaults to 0.1.
+#'   This sets the minimum length of the initial unit-root regime and any
+#'   intermediate explosive regime. An intermediate collapse uses half this
 #'   fraction. Both minima are rounded down and bounded below by two.
-#'   The final regime may be as short as one observation. Default is 0.1.
+#'   The final regime may be as short as one observation.
 #' @param lag Number of lagged differences in the preliminary ADF regression.
 #'   Use one (the default) for the specification in HLW, or zero. The minimum
 #'   window counts usable regression equations and must be at least `3 + lag`.
@@ -28,6 +29,15 @@
 #' Critical values are simulated from independent Gaussian random walks with
 #' the same lag and window rule. This calibration assumes uncorrelated,
 #' homoskedastic innovations. Use [set.seed()] for reproducible results.
+#'
+#' Windows with linearly dependent regressors or zero residual variance
+#' are skipped. The function stops if no window yields a test statistic.
+#'
+#' BSADF can also detect sharp declines. HLW exclude downward episodes in
+#' their empirical analysis. Here a run qualifies if the level at its last
+#' exceedance is higher than the level just before its first exceedance.
+#' This check precedes joining nearby runs. The global test and BSADF
+#' profile cover both directions.
 #'
 #' The second step dates each episode by minimising residual sums of squares
 #' over the candidate dates for each model and selecting the model by BIC.
@@ -54,7 +64,9 @@
 #'   window then starts at the observation after the preliminary split.
 #' * `bic`: the four model scores for each date window. Models not fitted
 #'   have NA scores, and models without admissible dates have infinite scores.
-#' * `preliminary`: the table of BSADF episodes after joining nearby runs.
+#' * `preliminary`: the upward BSADF episodes after joining nearby runs.
+#'   The end is the first row strictly below the threshold, or NA if the
+#'   sample ends or the statistic becomes unavailable first.
 #'   Its duration counts the rows from the start through the last row before
 #'   the preliminary end, including any joined gaps.
 #' * `profile`: BSADF statistics and critical values by observation.
@@ -104,19 +116,21 @@ bubble.dates.HLW <- function(
   N <- length(y)
   lag <- as.integer(lag)
   join <- as.integer(join)
-  if (is.null(min.duration)) min.duration <- ceiling(log(max(2L, N)))
+  if (is.null(min.duration)) min.duration <- ceiling(log(N))
   fit <- .psy.date(y, time, min.window, min.duration, alpha, iter, lag)
+  y <- as.numeric(y)
   time <- fit$profile$time
-  preliminary <- .hlw.runs(fit$profile, fit$is.explosive, fit$min.duration, join)
+  runs <- fit$episodes
+  last <- runs$start + runs$duration - 1L
+  upward <- y[last] > y[runs$start - 1L]
+  preliminary <- .hlw.runs(runs[upward, ], fit$profile, join)
   n <- nrow(preliminary)
-  ends <- preliminary$end
-  ends[is.na(ends)] <- preliminary$start[is.na(ends)] +
-    preliminary$duration[is.na(ends)]
-  # A midpoint between two rows is rounded down to a sample position.
-  window.end <- if (n > 0L) {
-    c(ends[-n] + (preliminary$start[-1L] - ends[-n]) %/% 2L, N)
-  } else {
-    integer()
+
+  window.end <- rep.int(N, n)
+  if (n > 1L) {
+    # Split halfway between episodes, rounding down to a sample position.
+    ends <- preliminary$start[-n] + preliminary$duration[-n]
+    window.end[-n] <- ends + (preliminary$start[-1L] - ends) %/% 2L
   }
   episodes <- data.frame(
     window.start = rep(NA_integer_, n),
@@ -129,7 +143,6 @@ bubble.dates.HLW <- function(
   )
   bic <- matrix(NA_real_, nrow = n, ncol = 4L,
                 dimnames = list(NULL, paste0("model", 1:4)))
-  y <- as.numeric(y)
   left <- 1L
   for (j in seq_len(n)) {
     right <- window.end[j]
@@ -166,23 +179,26 @@ bubble.dates.HLW <- function(
 }
 
 # Keep qualifying runs, joining only gaps of observed non-rejections.
-.hlw.runs <- function(profile, is.explosive, min.duration, join) {
+.hlw.runs <- function(runs, profile, join) {
   time <- profile$time
   N <- length(time)
   exceeds <- profile$statistic > profile$critical.value
   below <- profile$statistic < profile$critical.value
-  runs <- .psy.episodes(exceeds & is.explosive, time, min.duration)
-  interruptions <- which(is.na(below) | below)
+
+  # Look for the first strict crossing below the threshold after each run.
+  # A missing statistic or the end of the sample leaves the end date unknown.
+  stops <- c(which(is.na(below) | below), N + 1L)
+  last <- runs$start + runs$duration - 1L
+  next.stop <- stops[findInterval(last, stops) + 1L]
   starts <- ends <- integer()
   for (i in seq_len(nrow(runs))) {
     start <- runs$start[i]
-    end <- interruptions[findInterval(start + runs$duration[i] - 1L, interruptions) + 1L]
-    if (is.na(end)) end <- N + 1L
+    end <- next.stop[i]
     previous <- length(starts)
     if (previous > 0L) {
       last.end <- ends[previous]
       if (start <= last.end) next
-      if (start - last.end <= join && isTRUE(all(below[last.end:(start - 1L)]))) {
+      if (start - last.end <= join && isTRUE(all(!exceeds[last.end:(start - 1L)]))) {
         ends[previous] <- end
         next
       }

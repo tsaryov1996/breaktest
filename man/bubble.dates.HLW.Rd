@@ -17,7 +17,8 @@ bubble.dates.HLW(
 }
 \arguments{
 \item{y}{A finite numeric vector, univariate \code{ts}, or one-column numeric
-matrix in chronological order.}
+matrix in chronological order. At least six observations are required
+for \code{lag = 1} and four for \code{lag = 0}.}
 
 \item{time}{Optional strictly increasing numeric, Date or POSIXct vector,
 with one value per observation. Defaults to the time index of a \code{ts}
@@ -30,11 +31,11 @@ The first tested endpoint is row \code{min.window + lag + 1}.}
 \item{min.duration}{Minimum number of consecutive BSADF exceedances.
 Defaults to \code{ceiling(log(length(y)))}.}
 
-\item{trim}{Minimum length of the initial unit-root regime and an
-intermediate explosive regime, as a fraction of each date window.
-The intermediate collapse uses half this
+\item{trim}{Fraction of each window in (0, 0.5). Defaults to 0.1.
+This sets the minimum length of the initial unit-root regime and any
+intermediate explosive regime. An intermediate collapse uses half this
 fraction. Both minima are rounded down and bounded below by two.
-The final regime may be as short as one observation. Default is 0.1.}
+The final regime may be as short as one observation.}
 
 \item{lag}{Number of lagged differences in the preliminary ADF regression.
 Use one (the default) for the specification in HLW, or zero. The minimum
@@ -60,7 +61,9 @@ An episode with no admissible fit has an NA model and dates. The next
 window then starts at the observation after the preliminary split.
 \item \code{bic}: the four model scores for each date window. Models not fitted
 have NA scores, and models without admissible dates have infinite scores.
-\item \code{preliminary}: the table of BSADF episodes after joining nearby runs.
+\item \code{preliminary}: the upward BSADF episodes after joining nearby runs.
+The end is the first row strictly below the threshold, or NA if the
+sample ends or the statistic becomes unavailable first.
 Its duration counts the rows from the start through the last row before
 the preliminary end, including any joined gaps.
 \item \code{profile}: BSADF statistics and critical values by observation.
@@ -79,6 +82,15 @@ Critical values are simulated from independent Gaussian random walks with
 the same lag and window rule. This calibration assumes uncorrelated,
 homoskedastic innovations. Use \code{\link[=set.seed]{set.seed()}} for
 reproducible results.
+
+Windows with linearly dependent regressors or zero residual variance
+are skipped. The function stops if no window yields a test statistic.
+
+BSADF can also detect sharp declines. HLW exclude downward episodes in
+their empirical analysis. Here a run qualifies if the level at its last
+exceedance is higher than the level just before its first exceedance.
+This check precedes joining nearby runs. The global test and BSADF
+profile cover both directions.
 
 The second step dates each episode by minimising residual sums of squares
 over the candidate dates for each model and selecting the model by BIC.

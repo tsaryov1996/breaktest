@@ -76,6 +76,17 @@ stopifnot(
   isTRUE(all.equal(unname(fit$bic[4L]), 7 * log(2)))
 )
 
+# A small fall after exact growth is fitted exactly by model 3.
+y <- c(1, 1, 2, 4, 8, 16, 32, 64, 64 - 1e-7)
+fit <- breaktest:::.hlw.fit(y, trim = 0.1, models = 1:4)
+stopifnot(fit$model == 3L, fit$breaks["collapse"] == 9L, fit$bic[3L] == -Inf)
+
+# A small departure from geometric growth must still give a positive SSR.
+y <- c(1, 1, 2, 4, 8, 16, 32, 64 + 1e-8)
+fit <- breaktest:::.hlw.fit(y, trim = 0.1, models = 1:4)
+rss <- sum(lm(diff(y[2:8]) ~ y[2:7])$residuals^2)
+stopifnot(abs(fit$bic[1L] - (8 * log(rss / 8) + 3 * log(8))) < 1e-4)
+
 # Each ADF(1) window drops its first change and uses it as the first lag.
 reference.bsadf <- function(y, min.window) {
   vapply(seq.int(min.window + 2L, length(y)), function(end) {
@@ -107,20 +118,48 @@ stopifnot(
   isTRUE(all.equal(fit$GSADF.cr.value, quantile(apply(null.paths, 2L, max), 0.95, names = FALSE)))
 )
 
-# A deterministic change trend has zero residual variance under ADF(1).
-stopifnot(all(is.na(breaktest:::.psy.bsadf(cumsum(0:30), 7L, lag = 1L))))
+# ADF(1) needs both residual variation and independent regressors.
+stopifnot(
+  all(is.na(breaktest:::.psy.bsadf(cumsum(0:30), 7L, lag = 1L))),
+  all(is.na(breaktest:::.psy.bsadf(1.02^(0:60), 14L, lag = 1L)))
+)
+
+# Reflecting a bubble turns it into a decline followed by a rebound.
+set.seed(42)
+y <- numeric(101)
+y[1] <- 40
+phi <- rep(c(1, 1.08, 0.90, 1), c(30, 20, 15, 35))
+for (t in seq_along(phi)) y[t + 1] <- phi[t] * y[t] + rnorm(1)
+set.seed(30)
+rise <- bubble.dates.HLW(y, iter = 49L)
+set.seed(30)
+fall <- bubble.dates.HLW(1000 - y, iter = 49L)
+stopifnot(
+  rise$episodes$model == 4L,
+  identical(rise$episodes$start, 32L),
+  identical(rise$episodes$collapse, 52L),
+  identical(rise$episodes$recovery, 67L),
+  fall$is.explosive,
+  isTRUE(all.equal(rise$GSADF.value, fall$GSADF.value)),
+  nrow(fall$preliminary) == 0L,
+  nrow(fall$episodes) == 0L
+)
 
 # Join a three-row gap, keep a four-row gap, and end only below the threshold.
 profile <- data.frame(
   time = 1:19,
-  statistic = rep(c(2, 0, 2, 0, 2, 1, 0), c(3, 3, 3, 4, 3, 2, 1)),
+  statistic = c(2, 2, 2, 0, 1, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 1, 1, 0),
   critical.value = 1
 )
-runs <- breaktest:::.hlw.runs(profile, TRUE, min.duration = 3L, join = 3L)
+runs <- breaktest:::.psy.episodes(profile$statistic > 1, profile$time, 3L)
+joined <- breaktest:::.hlw.runs(runs, profile, join = 3L)
 stopifnot(
-  identical(runs$start, c(1L, 14L)),
-  identical(runs$end, c(10L, 19L))
+  identical(joined$start, c(1L, 14L)),
+  identical(joined$end, c(10L, 19L))
 )
+profile$statistic[5L] <- NA_real_
+separate <- breaktest:::.hlw.runs(runs, profile, join = 3L)
+stopifnot(identical(separate$start, c(1L, 7L, 14L)))
 
 # The first bubble collapses and recovers. The second runs to the sample end.
 set.seed(42)

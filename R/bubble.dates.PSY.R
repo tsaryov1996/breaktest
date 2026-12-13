@@ -81,6 +81,9 @@ bubble.dates.PSY <- function(
     stop("'y' must contain at least four finite numeric observations in one series.")
   }
   N <- length(y)
+  if (lag == 1L && N < 6L) {
+    stop("At least six observations are required when 'lag = 1'.")
+  }
 
   if (is.null(time)) {
     time <- if (stats::is.ts(y)) as.numeric(stats::time(y)) else seq_len(N)
@@ -121,7 +124,10 @@ bubble.dates.PSY <- function(
   min.duration <- as.integer(min.duration)
   iter <- as.integer(iter)
   bsadf <- .psy.bsadf(y, min.window, lag)
-  if (all(is.na(bsadf))) stop("No PSY window has an estimable DF statistic.")
+  if (all(is.na(bsadf))) {
+    if (lag == 1L) stop("No window has an estimable ADF(1) statistic.")
+    stop("No PSY window has an estimable DF statistic.")
+  }
 
   simulated <- matrix(NA_real_, nrow = length(bsadf), ncol = iter)
   for (i in seq_len(iter)) {
@@ -183,7 +189,6 @@ bubble.dates.PSY <- function(
   for (last.eq in seq_len(n.equations)) {
     starts <- seq_len(min(last.eq, n.endpoints))
     width <- last.eq - starts + 1L
-    # Equation i uses level y[i] to explain the change from y[i] to y[i + 1].
     level.diff <- levels[last.eq] - mean.level[starts]
     change.diff <- changes[last.eq] - mean.change[starts]
     weight <- (width - 1L) / width
@@ -216,7 +221,7 @@ bubble.dates.PSY <- function(
       yy <- yy - yz^2
       xy <- xy - xz * yz
     }
-    # In a simple regression with an intercept, t = r * sqrt((n - 2) / (1 - r^2)).
+    # Convert the partial correlation to the t-statistic for the lagged level.
     corr <- xy / sqrt(pmax(xx, 0)) / sqrt(pmax(yy, 0))
     residual.share <- 1 - corr^2
     df <- last.eq - candidates - 1L - lag
@@ -246,7 +251,8 @@ bubble.dates.PSY <- function(
     if (z.norm == 0) return(NA_real_)
     z <- z / z.norm
     x.resid <- x - sum(x * z) * z
-    if (sqrt(sum(x.resid^2)) <= 32 * .Machine$double.eps * sqrt(sum(x^2))) {
+    # On a geometric path the lagged change is proportional to the level.
+    if (sqrt(sum(x.resid^2)) <= sqrt(.Machine$double.eps) * sqrt(sum(x^2))) {
       return(NA_real_)
     }
     x <- x.resid
@@ -258,7 +264,8 @@ bubble.dates.PSY <- function(
   slope <- sum(x * dy)
   residual.norm <- sqrt(sum((dy - slope * x)^2))
   if (residual.norm <= 32 * .Machine$double.eps * change.norm) return(NA_real_)
-  slope * sqrt(length(x) - 2L - !is.null(z)) / residual.norm
+  n.coef <- if (is.null(z)) 2L else 3L
+  slope * sqrt(length(x) - n.coef) / residual.norm
 }
 
 .psy.episodes <- function(exceeds, time, min.duration) {
