@@ -71,6 +71,10 @@ bubble.dates.PSY <- function(
   alpha = 0.05,
   iter = 999L
 ) {
+  .psy.date(y, time, min.window, min.duration, alpha, iter, lag = 0L)
+}
+
+.psy.date <- function(y, time, min.window, min.duration, alpha, iter, lag) {
   if (!is.numeric(y) || is.complex(y) ||
       (!is.null(dim(y)) && (length(dim(y)) != 2L || ncol(y) != 1L)) ||
       length(y) < 4L || any(!is.finite(y))) {
@@ -95,8 +99,11 @@ bubble.dates.PSY <- function(
   }
 
   if (is.null(min.window)) min.window <- floor((0.01 + 1.8 / sqrt(N)) * N)
-  if (!is.count(min.window, 3L, N - 1L)) {
+  if (lag == 0L && !is.count(min.window, 3L, N - 1L)) {
     stop("'min.window' must be an integer between 3 and length(y) - 1.")
+  }
+  if (lag == 1L && !is.count(min.window, 4L, N - 2L)) {
+    stop("'min.window' must be an integer between 4 and length(y) - 2 when 'lag = 1'.")
   }
   if (is.null(min.duration)) min.duration <- round(log(N))
   if (!is.count(min.duration, 1L, N)) {
@@ -113,12 +120,12 @@ bubble.dates.PSY <- function(
   min.window <- as.integer(min.window)
   min.duration <- as.integer(min.duration)
   iter <- as.integer(iter)
-  bsadf <- .psy.bsadf(y, min.window)
+  bsadf <- .psy.bsadf(y, min.window, lag)
   if (all(is.na(bsadf))) stop("No PSY window has an estimable DF statistic.")
 
   simulated <- matrix(NA_real_, nrow = length(bsadf), ncol = iter)
   for (i in seq_len(iter)) {
-    simulated[, i] <- .psy.bsadf(cumsum(rnorm(N)), min.window)
+    simulated[, i] <- .psy.bsadf(cumsum(rnorm(N)), min.window, lag)
   }
   bsadf.critical <- apply(simulated, 1L, quantile, probs = 1 - alpha, names = FALSE)
   gsadf.critical <- quantile(apply(simulated, 2L, max), 1 - alpha, names = FALSE)
@@ -128,8 +135,8 @@ bubble.dates.PSY <- function(
   profile <- data.frame(
     row = seq_len(N),
     time = time,
-    statistic = c(rep(NA_real_, min.window), bsadf),
-    critical.value = c(rep(NA_real_, min.window), bsadf.critical)
+    statistic = c(rep(NA_real_, min.window + lag), bsadf),
+    critical.value = c(rep(NA_real_, min.window + lag), bsadf.critical)
   )
   exceeds <- profile$statistic > profile$critical.value
   episodes <- .psy.episodes(exceeds & is.explosive, time, min.duration)
@@ -150,12 +157,12 @@ bubble.dates.PSY <- function(
 }
 
 # Keep the regression sums for each window start and update them as the end moves.
-.psy.bsadf <- function(y, min.window) {
+.psy.bsadf <- function(y, min.window, lag = 0L) {
   # Translation and scaling leave the slope t-statistic unchanged.
   centered <- y - y[1L]
   if (any(!is.finite(centered))) centered <- y / max(abs(y))
   scale <- max(abs(centered))
-  n.equations <- length(y) - 1L
+  n.equations <- length(y) - 1L - lag
   n.endpoints <- n.equations - min.window + 1L
   bsadf <- rep(NA_real_, n.endpoints)
   if (scale == 0) return(bsadf)
@@ -165,6 +172,12 @@ bubble.dates.PSY <- function(
   changes <- diff(y)
   if (any(!is.finite(changes))) changes <- diff(y / 2)
   changes <- changes / max(abs(changes))
+  if (lag == 1L) {
+    lag.change <- changes[seq_len(n.equations)]
+    levels <- levels[-1L]
+    changes <- changes[-1L]
+    mean.lag <- ss.lag <- cross.level <- cross.change <- numeric(n.endpoints)
+  }
   mean.level <- mean.change <- numeric(n.endpoints)
   ss.level <- ss.change <- cross <- numeric(n.endpoints)
   for (last.eq in seq_len(n.equations)) {
@@ -179,38 +192,73 @@ bubble.dates.PSY <- function(
     ss.level[starts] <- ss.level[starts] + weight * level.diff^2
     ss.change[starts] <- ss.change[starts] + weight * change.diff^2
     cross[starts] <- cross[starts] + weight * level.diff * change.diff
+    if (lag == 1L) {
+      lag.diff <- lag.change[last.eq] - mean.lag[starts]
+      mean.lag[starts] <- mean.lag[starts] + lag.diff / width
+      ss.lag[starts] <- ss.lag[starts] + weight * lag.diff^2
+      cross.level[starts] <- cross.level[starts] + weight * lag.diff * level.diff
+      cross.change[starts] <- cross.change[starts] + weight * lag.diff * change.diff
+    }
 
     if (last.eq < min.window) next
     endpoint <- last.eq - min.window + 1L
     candidates <- seq_len(endpoint)
     candidates <- candidates[ss.level[candidates] > 0 & ss.change[candidates] > 0]
+    xx <- ss.level[candidates]
+    yy <- ss.change[candidates]
+    xy <- cross[candidates]
+    if (lag == 1L) {
+      # Remove the projection on the lagged change before computing the slope t.
+      norm.lag <- sqrt(ss.lag[candidates])
+      xz <- cross.level[candidates] / norm.lag
+      yz <- cross.change[candidates] / norm.lag
+      xx <- xx - xz^2
+      yy <- yy - yz^2
+      xy <- xy - xz * yz
+    }
     # In a simple regression with an intercept, t = r * sqrt((n - 2) / (1 - r^2)).
-    corr <- cross[candidates] / sqrt(ss.level[candidates]) / sqrt(ss.change[candidates])
+    corr <- xy / sqrt(pmax(xx, 0)) / sqrt(pmax(yy, 0))
     residual.share <- 1 - corr^2
-    df <- last.eq - candidates - 1L
-    regular <- residual.share > sqrt(.Machine$double.eps)
+    df <- last.eq - candidates - 1L - lag
+    tolerance <- sqrt(.Machine$double.eps)
+    regular <- is.finite(residual.share) & residual.share > tolerance &
+      xx > tolerance * ss.level[candidates] & yy > tolerance * ss.change[candidates]
     t.values <- rep(NA_real_, length(candidates))
     t.values[regular] <- corr[regular] * sqrt(df[regular] / residual.share[regular])
     # Near a perfect fit, subtracting r^2 from 1 loses the residual variance.
     for (i in which(!regular)) {
       rows <- seq.int(candidates[i], last.eq)
-      t.values[i] <- .psy.slope.t(levels[rows], changes[rows])
+      z <- if (lag == 1L) lag.change[rows] else NULL
+      t.values[i] <- .psy.slope.t(levels[rows], changes[rows], z)
     }
     if (any(is.finite(t.values))) bsadf[endpoint] <- max(t.values, na.rm = TRUE)
   }
   bsadf
 }
 
-.psy.slope.t <- function(x, dy) {
+.psy.slope.t <- function(x, dy, z = NULL) {
   x <- x - mean(x)
   dy <- dy - mean(dy)
+  change.norm <- sqrt(sum(dy^2))
+  if (!is.null(z)) {
+    z <- z - mean(z)
+    z.norm <- sqrt(sum(z^2))
+    if (z.norm == 0) return(NA_real_)
+    z <- z / z.norm
+    x.resid <- x - sum(x * z) * z
+    if (sqrt(sum(x.resid^2)) <= 32 * .Machine$double.eps * sqrt(sum(x^2))) {
+      return(NA_real_)
+    }
+    x <- x.resid
+    dy <- dy - sum(dy * z) * z
+  }
   x.norm <- sqrt(sum(x^2))
   if (x.norm == 0) return(NA_real_)
   x <- x / x.norm
   slope <- sum(x * dy)
   residual.norm <- sqrt(sum((dy - slope * x)^2))
-  if (residual.norm <= 32 * .Machine$double.eps * sqrt(sum(dy^2))) return(NA_real_)
-  slope * sqrt(length(x) - 2L) / residual.norm
+  if (residual.norm <= 32 * .Machine$double.eps * change.norm) return(NA_real_)
+  slope * sqrt(length(x) - 2L - !is.null(z)) / residual.norm
 }
 
 .psy.episodes <- function(exceeds, time, min.duration) {

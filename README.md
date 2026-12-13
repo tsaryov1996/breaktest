@@ -40,6 +40,17 @@ Omit `time` to use the series index. `fit$profile` shows the BSADF statistic
 and its simulated critical value on each date. See `?bubble.dates.PSY` for
 a runnable example and the calibration assumptions.
 
+`bubble.dates.HLW()` uses preliminary BSADF episodes to choose date windows.
+Within each window it selects a model by BIC and estimates the regime dates.
+The result distinguishes a direct return to a unit root from a separate
+collapse phase. It includes the preliminary dates and the BIC scores.
+
+```r
+set.seed(42)
+fit <- bubble.dates.HLW(y, time = dates)
+fit$episodes
+```
+
 ## Dating a single bubble
 
 `bubble.dates.NBCN()` estimates the emergence, collapse and market recovery dates.
