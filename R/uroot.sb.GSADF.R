@@ -198,22 +198,24 @@ supSBADF.statistic <- function(
 ) {
   N <- length(y)
 
-  ## Calculate C.t.
-  C.t <- cumsum(sign(.diffn(y, na = 0)))
+  dC <- sign(.diffn(y, na = 0))
+  C.t <- cumsum(dC)
+  # Keep the initial zero pair for the j - 1 variance divisor in HLZ (A.5).
+  lag.C <- c(0, C.t[-N])
 
   SBADF.values <- c()
   m <- 1
 
   if (!generalized) {
     for (j in (floor(trim * N)):N) {
-      t.beta <- OLS.reg(.diffn(C.t, na = 0)[1:j], C.t[1:j])$t.stats
+      t.beta <- OLS.reg(dC[1:j], lag.C[1:j])$t.stats
       SBADF.values[m] <- drop(t.beta)
       m <- m + 1
     }
   } else {
     for (i in 1:(N - floor(trim * N) + 1)) {
       for (j in (i + floor(trim * N) - 1):N) {
-        t.beta <- OLS.reg(.diffn(C.t, na = 0)[i:j], C.t[i:j])$t.stats
+        t.beta <- OLS.reg(dC[i:j], lag.C[i:j])$t.stats
         SBADF.values[m] <- drop(t.beta)
         m <- m + 1
       }
