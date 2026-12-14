@@ -51,6 +51,20 @@ fit <- bubble.dates.HLW(y, time = dates)
 fit$episodes
 ```
 
+`bubble.dates.KNP()` estimates all dates jointly when a bubble can collapse
+in a single observation. It omits the price change on each collapse date
+from the residual sum of squares. Supply the number of regime changes in
+`breaks`. Use 2 for one complete bubble, 4 for two, or 3 for a complete
+bubble followed by one still in progress.
+
+```r
+fit <- bubble.dates.KNP(y, time = dates, breaks = 2)
+fit$episodes
+```
+
+The `start` and `collapse` columns give the first row numbers of the new
+regimes. Use `bubble.dates.PSY()` to test for explosive episodes first.
+
 ## Dating a single bubble
 
 `bubble.dates.NBCN()` estimates the emergence, collapse and market recovery dates.

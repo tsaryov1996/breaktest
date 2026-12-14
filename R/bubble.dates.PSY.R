@@ -75,23 +75,12 @@ bubble.dates.PSY <- function(
 }
 
 .psy.date <- function(y, time, min.window, min.duration, alpha, iter, lag) {
-  if (!is.numeric(y) || is.complex(y) ||
-      (!is.null(dim(y)) && (length(dim(y)) != 2L || ncol(y) != 1L)) ||
-      length(y) < 4L || any(!is.finite(y))) {
-    stop("'y' must contain at least four finite numeric observations in one series.")
-  }
+  series <- .bubble.series(y, time)
+  y <- series$y
+  time <- series$time
   N <- length(y)
   if (lag == 1L && N < 6L) {
     stop("At least six observations are required when 'lag = 1'.")
-  }
-
-  if (is.null(time)) {
-    time <- if (stats::is.ts(y)) as.numeric(stats::time(y)) else seq_len(N)
-  }
-  if (!(is.numeric(time) || inherits(time, "Date") || inherits(time, "POSIXct")) ||
-      is.complex(time) || !is.null(dim(time)) || length(time) != N ||
-      any(!is.finite(as.numeric(time))) || any(diff(as.numeric(time)) <= 0)) {
-    stop("'time' must contain one finite, strictly increasing numeric, Date or POSIXct value per observation.")
   }
 
   is.scalar <- function(x) {
@@ -119,7 +108,6 @@ bubble.dates.PSY <- function(
     stop("'iter' must be a positive integer.")
   }
 
-  y <- as.numeric(y)
   min.window <- as.integer(min.window)
   min.duration <- as.integer(min.duration)
   iter <- as.integer(iter)
