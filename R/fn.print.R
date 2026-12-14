@@ -81,6 +81,16 @@ print.bt_bubbleDatesHLW <- function(x, ...) {
 }
 
 
+#' @rdname print.bt_SADF
+#' @keywords internal
+#' @exportS3Method
+print.bt_bubbleDatesKNP <- function(x, ...) {
+  cat("KNP bubble dates\n")
+  print(x$episodes, ...)
+  invisible(x)
+}
+
+
 .print.bubble.episodes <- function(x, ...) {
   cat("GSADF statistic:", x$GSADF.value, "  Critical value:", x$GSADF.cr.value, "\n")
   if (nrow(x$episodes) > 0L) {

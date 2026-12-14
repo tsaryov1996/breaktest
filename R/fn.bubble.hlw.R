@@ -1,5 +1,5 @@
 # SSR of dy ~ 1 + x for each prefix of the supplied equations.
-.hlw.segment.ssr <- function(x, dy) {
+.hlw.segment.ssr <- function(x, dy, tol = 0) {
   if (length(x) < 2L) return(numeric(length(x)))
 
   # Measure each new observation relative to the preceding sample means.
@@ -20,7 +20,10 @@
   increment[constant] <- weight[constant] * dz[constant]^2
   i <- which(xx[n] > 0)
   residual <- dz[i] - (xy[i] / xx[i]) * dx[i]
-  increment[i] <- weight[i] * (xx[i] / xx[i + 1L]) * residual^2
+  if (tol > 0) residual[abs(residual) <= tol * abs(dz[i])] <- 0
+  # Weight the residual before squaring it to avoid overflow.
+  factor <- sqrt(weight[i]) * sqrt(xx[i]) / sqrt(xx[i + 1L])
+  increment[i] <- (factor * residual)^2
   c(0, cumsum(increment))
 }
 

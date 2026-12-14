@@ -1,3 +1,22 @@
+.bubble.series <- function(y, time) {
+  N <- length(y)
+  if (!is.numeric(y) || is.complex(y) ||
+      (!is.null(dim(y)) && (length(dim(y)) != 2L || ncol(y) != 1L)) ||
+      N < 4L || any(!is.finite(y))) {
+    stop("'y' must contain at least four finite numeric observations in one series.")
+  }
+  if (is.null(time)) {
+    time <- if (stats::is.ts(y)) as.numeric(stats::time(y)) else seq_len(N)
+  }
+  if (!(is.numeric(time) || inherits(time, "Date") || inherits(time, "POSIXct")) ||
+      is.complex(time) || !is.null(dim(time)) || length(time) != N ||
+      any(!is.finite(as.numeric(time))) || any(diff(as.numeric(time)) <= 0)) {
+    stop("'time' must contain one finite, strictly increasing numeric, Date or POSIXct value per observation.")
+  }
+  list(y = as.numeric(y), time = time)
+}
+
+
 # Prepare one of the two-regime windows from Kurozumi and Skrobotov, Section 4.
 # The first element is always the lag observation, not a candidate break date.
 .bubble.trim.window <- function(y, trim, trim_endpoints, event) {
