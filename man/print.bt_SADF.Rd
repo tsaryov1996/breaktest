@@ -4,6 +4,7 @@
 \alias{print.bt_SADF}
 \alias{print.bt_bubbleDates}
 \alias{print.bt_bubbleDatesPSY}
+\alias{print.bt_bubbleDatesHLW}
 \alias{print.bt_mdfHLT}
 \alias{print.bt_mdfHLTN}
 \alias{print.mdfCHLT}
@@ -20,6 +21,8 @@
 \method{print}{bt_bubbleDates}(x, ...)
 
 \method{print}{bt_bubbleDatesPSY}(x, ...)
+
+\method{print}{bt_bubbleDatesHLW}(x, ...)
 
 \method{print}{bt_mdfHLT}(obj, ...)
 
