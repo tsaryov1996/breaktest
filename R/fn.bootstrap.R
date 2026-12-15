@@ -1,20 +1,17 @@
-#' Functions to receive bootstrapped p-values.
+#' Bootstrap p-values and critical values
 #'
-#' @description
-#' `bootstrap` is a generic function aimed to handle objects of classes provided in this package.
+#' Compute a bootstrap p-value or critical value for a fitted test.
 #'
 #' @param obj An object of one of the following classes:
 #' * `bt_adf`,
 #' * `bt_kpss`,
 #' * `bt_SADF` and `bt_GSADF`,
 #' * `bt_mdfCHLT`.
+#' @param ... Additional arguments passed to the method for the fitted test.
 #'
 #' @details
-#' `bootstrap` is a generic function aimed to handle objects of classes provided in this package.
-#' Normally one should use special function parameters to obtain bootstrapped critical values or
-#' p-values (depends on test).
-#' If later you decide to calculate one then you call `bootstrap` function on the object
-#' with corresponding results.
+#' For subclasses of `bt_SADF` such as `bt_STADF`, the inherited method
+#' bootstraps the ordinary SADF statistic on the original series.
 #'
 #' @return
 #' Bootstrapped critical value or p-value.
@@ -74,13 +71,14 @@ bootstrap.bt_adf <- function(obj, iter = 999) {
 
 
 #' @rdname bootstrap
-#' @param boot.type Type of bootstrapping:
-#' \itemize{
-#' \item{"sample"}{sampling from residuals with replacement,}
-#' \item{"Cavaliere-Taylor"}{multiplying residuals by \eqn{N(0, 1)}-distributed}
-#' variable,
-#' \item{"Rademacher"}{multiplying residuals by Rademacher-distributed variable.}
-#' }
+#' @param boot.type For SADF and GSADF, choose `"wild"` or `"sieve"`.
+#'   Defaults to the method specified in the test, or `"wild"` for older
+#'   objects. The lag and regression specification stay fixed. For automatic
+#'   sieve lag selection, set `boot.type = "sieve"` in [uroot.SADF()] or
+#'   [uroot.GSADF()] before calling [bootstrap()].
+#'   For KPSS, `"sample"` resamples residuals with replacement. Use
+#'   `"Cavaliere-Taylor"` for standard normal multipliers or `"Rademacher"`
+#'   for random signs.
 #' @importFrom stats rnorm
 #' @exportS3Method
 bootstrap.bt_kpss <- function(obj, iter = 999, boot.type = "sample") {
@@ -120,47 +118,28 @@ bootstrap.bt_kpss <- function(obj, iter = 999, boot.type = "sample") {
 
 #' @rdname bootstrap
 #' @exportS3Method
-bootstrap.bt_SADF <- function(obj, iter = 999) {
-  y <- obj$y
-  N <- length(y)
-
-  trim <- obj$trim
-  const <- obj$const
-
-  model <- uroot.SADF(y, trim, const)
-  SADF.value <- model$SADF.value
-
-  result <- NULL
-  for (i in 1:iter) {
-    y.star <- cumsum(rnorm(N - 1) * .diffn(y, na = 0))
-    result <- c(result, uroot.SADF(y.star, trim, const)$SADF.value)
-  }
-
-  sum(result > SADF.value) / iter
+bootstrap.bt_SADF <- function(obj, iter = 999, boot.type = obj$boot.type) {
+  .sadf.bootstrap.p(obj, iter, boot.type, generalized = FALSE)
 }
 
 
 #' @rdname bootstrap
 #' @exportS3Method
-bootstrap.bt_GSADF <- function(obj, iter = 999) {
-  y <- obj$y
+bootstrap.bt_GSADF <- function(obj, iter = 999, boot.type = obj$boot.type) {
+  .sadf.bootstrap.p(obj, iter, boot.type, generalized = TRUE)
+}
 
-  trim <- obj$trim
 
-  const <- obj$const
-
-  N <- length(y)
-  ## Find GSADF.value.
-
-  model <- uroot.GSADF(y, trim, const)
-  GSADF.value <- model$GSADF.value
-
-  result <- NULL
-  for (i in 1:iter) {
-    y.star <- cumsum(rnorm(N - 1) * .diffn(y, na = 0))
-    result <- c(result, uroot.GSADF(y.star, trim, const)$GSADF.value)
-  }
-  sum(result > GSADF.value) / iter
+.sadf.bootstrap.p <- function(obj, iter, boot.type, generalized) {
+  # Changing the generator must preserve the fitted regression and window grid.
+  y <- as.numeric(obj$y)
+  lag <- if (is.null(obj$lag)) 0L else obj$lag
+  intercept <- obj$const && identical(obj$boot.type, "sieve")
+  window <- floor(obj$trim * length(y))
+  grid <- .sadf.grid(length(y), window, lag, obj$const, generalized, intercept)
+  observed <- if (generalized) obj$GSADF.value else obj$SADF.value
+  boot.type <- match.arg(boot.type, c("wild", "sieve"))
+  .sadf.bootstrap(y, grid, observed, iter, boot.type)$p.value
 }
 
 

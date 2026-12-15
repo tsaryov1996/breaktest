@@ -9,26 +9,36 @@
 #'   with one value per observation. Defaults to the time index of a `ts`
 #'   or to row numbers. Dates label observations; all windows use row counts.
 #' @param min.window Minimum number of regression equations in a window.
-#'   The default is `floor((0.01 + 1.8 / sqrt(N)) * N)`, where `N` is the
-#'   number of levels. The first tested endpoint is row `min.window + 1`.
+#'   The first tested endpoint is row `min.window + lag + 1`. The default
+#'   uses `floor((0.01 + 1.8 / sqrt(N)) * N)` equations for `N` levels.
+#'   With the sieve bootstrap the default counts levels instead, matching
+#'   [uroot.GSADF()]. An explicit `min.window` always counts equations.
 #' @param min.duration Minimum number of consecutive threshold exceedances
 #'   to report an episode. Defaults to `round(log(N))`.
 #' @param alpha Significance level in (0, 1). Default is 0.05.
-#' @param iter Number of Monte Carlo simulations. Use [set.seed()] before
+#' @param iter Number of simulations. Use [set.seed()] before
 #'   calling the function to reproduce the simulated critical values.
+#' @param lag Number of lagged changes. Defaults to zero, or to BIC selection
+#'   with the sieve bootstrap.
+#' @param boot.type Calibration for both global and endpoint critical values.
+#'   Use `"mc"` for Gaussian random walks (default), `"sieve"` for serially
+#'   correlated changes or `"wild"` for changes with time-varying variance.
+#' @param max.lag Upper bound for BIC selection when `boot.type = "sieve"`
+#'   and `lag = NULL`. See [uroot.GSADF()].
 #'
 #' @details
 #' Each window fits a regression of first differences on an intercept and
-#' the lagged level, without additional lags. BSADF is the maximum
+#' the lagged level, with optional lagged changes. BSADF is the maximum
 #' right-tailed t-statistic over the windows ending at a given observation.
 #' GSADF is its maximum over all tested endpoints. Windows with unidentified
 #' coefficients or numerically zero residual variance are omitted. An
 #' endpoint with no usable windows has an NA statistic.
 #'
-#' Independent Gaussian random walks with the same sample size and window
-#' rule provide the global GSADF critical value and one BSADF critical value
-#' for each tested endpoint. This calibration assumes uncorrelated,
-#' homoskedastic innovations. An episode is reported only if the global test
+#' Each simulation supplies a global maximum and a BSADF statistic for
+#' each tested endpoint. The sieve bootstrap fits one AR model to the full
+#' sample and holds the lag fixed across windows and draws. Bootstrap
+#' thresholds use the available statistics at each endpoint.
+#' An episode is reported only if the global test
 #' rejects and its run of strict BSADF exceedances is long enough.
 #'
 #' `start` is the first row above the threshold, and `end` is the first row
@@ -44,7 +54,7 @@
 #'   `critical.value`. Untested rows are retained with NA entries.
 #' * `GSADF.value`, `GSADF.cr.value`, `is.explosive`: the global statistic,
 #'   its critical value, and the decision.
-#' * `min.window`, `min.duration`, `alpha`, `iter`: the settings used.
+#' * `min.window`, `min.duration`, `alpha`, `iter`, `lag`, `boot.type`: the settings used.
 #'
 #' @references
 #' Phillips, P. C. B., S. Shi, and J. Yu (2015).
@@ -69,19 +79,21 @@ bubble.dates.PSY <- function(
   min.window = NULL,
   min.duration = NULL,
   alpha = 0.05,
-  iter = 999L
+  iter = 999L,
+  lag = NULL,
+  boot.type = c("mc", "sieve", "wild"),
+  max.lag = NULL
 ) {
-  .psy.date(y, time, min.window, min.duration, alpha, iter, lag = 0L)
+  .psy.date(y, time, min.window, min.duration, alpha, iter, lag,
+            match.arg(boot.type), max.lag)
 }
 
-.psy.date <- function(y, time, min.window, min.duration, alpha, iter, lag) {
+.psy.date <- function(y, time, min.window, min.duration, alpha, iter, lag,
+                      boot.type = "mc", max.lag = NULL) {
   series <- .bubble.series(y, time)
   y <- series$y
   time <- series$time
   N <- length(y)
-  if (lag == 1L && N < 6L) {
-    stop("At least six observations are required when 'lag = 1'.")
-  }
 
   is.scalar <- function(x) {
     is.numeric(x) && !is.complex(x) && length(x) == 1L && is.finite(x)
@@ -90,12 +102,20 @@ bubble.dates.PSY <- function(
     is.scalar(x) && x >= lower && x <= upper && x == floor(x)
   }
 
-  if (is.null(min.window)) min.window <- floor((0.01 + 1.8 / sqrt(N)) * N)
-  if (lag == 0L && !is.count(min.window, 3L, N - 1L)) {
-    stop("'min.window' must be an integer between 3 and length(y) - 1.")
-  }
-  if (lag == 1L && !is.count(min.window, 4L, N - 2L)) {
-    stop("'min.window' must be an integer between 4 and length(y) - 2 when 'lag = 1'.")
+  # PSY counts equations. The sieve's default window counts levels, as in GSADF.
+  sieve <- boot.type == "sieve"
+  default <- floor((0.01 + 1.8 / sqrt(N)) * N)
+  if (is.null(min.window) && sieve) {
+    if (default < 4L) stop("Specify a longer 'min.window' for the sieve bootstrap.")
+    lag <- .sadf.lag(y, lag, max.lag, floor((default - 4L) / 2), sieve)
+    min.window <- default - lag - 1L
+  } else {
+    if (is.null(min.window)) min.window <- default
+    if (!is.count(min.window, 3L, N - 1L)) {
+      stop("'min.window' must be an integer between 3 and length(y) - 1.")
+    }
+    limit <- min(min.window - 3L, N - min.window - 1L)
+    lag <- .sadf.lag(y, lag, max.lag, limit, sieve)
   }
   if (is.null(min.duration)) min.duration <- round(log(N))
   if (!is.count(min.duration, 1L, N)) {
@@ -111,18 +131,35 @@ bubble.dates.PSY <- function(
   min.window <- as.integer(min.window)
   min.duration <- as.integer(min.duration)
   iter <- as.integer(iter)
-  bsadf <- .psy.bsadf(y, min.window, lag)
+  if (boot.type == "mc" && lag <= 1L) {
+    statistic <- function(z) .psy.bsadf(z, min.window, lag)
+  } else {
+    grid <- .sadf.grid(N, min.window + lag + 1L, lag, const = TRUE,
+                       generalized = TRUE, intercept = TRUE)
+    by.end <- split(seq_along(grid$end), grid$end)
+    statistic <- function(z) {
+      values <- .sadf.windows(z, grid)
+      vapply(by.end, function(i) {
+        window <- values[i]
+        if (all(is.na(window))) NA_real_ else max(window, na.rm = TRUE)
+      }, numeric(1L), USE.NAMES = FALSE)
+    }
+  }
+  bsadf <- statistic(y)
   if (all(is.na(bsadf))) {
-    if (lag == 1L) stop("No window has an estimable ADF(1) statistic.")
-    stop("No PSY window has an estimable DF statistic.")
+    stop("No PSY window has an estimable ADF statistic.")
   }
 
-  simulated <- matrix(NA_real_, nrow = length(bsadf), ncol = iter)
-  for (i in seq_len(iter)) {
-    simulated[, i] <- .psy.bsadf(cumsum(rnorm(N)), min.window, lag)
+  generate <- .sadf.generator(y, lag, TRUE, boot.type)
+  simulated <- .sadf.draws(generate, statistic, iter, length(bsadf))
+  critical <- function(values) {
+    if (boot.type == "mc") {
+      return(quantile(values, 1 - alpha, names = FALSE, na.rm = TRUE))
+    }
+    .sadf.critical(values, alpha)
   }
-  bsadf.critical <- apply(simulated, 1L, quantile, probs = 1 - alpha, names = FALSE)
-  gsadf.critical <- quantile(apply(simulated, 2L, max), 1 - alpha, names = FALSE)
+  bsadf.critical <- apply(simulated, 1L, critical)
+  gsadf.critical <- critical(apply(simulated, 2L, max, na.rm = TRUE))
   gsadf <- max(bsadf, na.rm = TRUE)
   is.explosive <- gsadf > gsadf.critical
 
@@ -144,7 +181,9 @@ bubble.dates.PSY <- function(
     min.window = min.window,
     min.duration = min.duration,
     alpha = alpha,
-    iter = iter
+    iter = iter,
+    lag = lag,
+    boot.type = boot.type
   )
   class(result) <- "bt_bubbleDatesPSY"
   result

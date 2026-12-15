@@ -7,9 +7,6 @@
 #' @param y A finite numeric vector, univariate `ts`, or one-column numeric
 #'   matrix in chronological order. At least six observations are required
 #'   for `lag = 1` and four for `lag = 0`.
-#' @param min.window Minimum number of usable regression equations in a window.
-#'   The default is `floor((0.01 + 1.8 / sqrt(N)) * N)` for `N` levels.
-#'   The first tested endpoint is row `min.window + lag + 1`.
 #' @param min.duration Minimum number of consecutive BSADF exceedances.
 #'   Defaults to `ceiling(log(length(y)))`.
 #' @param trim Fraction of each window in (0, 0.5). Defaults to 0.1.
@@ -18,17 +15,16 @@
 #'   fraction. Both minima are rounded down and bounded below by two.
 #'   The final regime may be as short as one observation.
 #' @param lag Number of lagged differences in the preliminary ADF regression.
-#'   Use one (the default) for the specification in HLW, or zero. The minimum
-#'   window counts usable regression equations and must be at least `3 + lag`.
+#'   The default is one as in HLW. Set `lag = NULL` with the sieve bootstrap
+#'   for BIC selection. The minimum window must supply at least `3 + lag` equations.
 #' @param join Maximum number of consecutive non-rejections between two
 #'   qualifying preliminary runs to treat them as one episode. Default is 3.
-#' @param iter Number of Monte Carlo simulations. Default is 999.
+#' @param iter Number of simulations. Default is 999.
 #'
 #' @details
 #' The first step runs the global GSADF test and the BSADF dating procedure.
-#' Critical values are simulated from independent Gaussian random walks with
-#' the same lag and window rule. This calibration assumes uncorrelated,
-#' homoskedastic innovations. Use [set.seed()] for reproducible results.
+#' It uses the same calibration options as [bubble.dates.PSY()].
+#' Use [set.seed()] for reproducible results.
 #'
 #' Windows with linearly dependent regressors or zero residual variance
 #' are skipped. The function stops if no window yields a test statistic.
@@ -72,7 +68,7 @@
 #' * `profile`: BSADF statistics and critical values by observation.
 #' * `GSADF.value`, `GSADF.cr.value`, `is.explosive`: the global test result.
 #' * `min.window`, `min.duration`, `trim`, `lag`, `join`, `alpha`,
-#'   `iter`: settings used.
+#'   `iter`, `boot.type`: settings used.
 #'
 #' @references
 #' Harvey, D. I., S. J. Leybourne, and E. J. Whitehouse (2020).
@@ -98,15 +94,13 @@ bubble.dates.HLW <- function(
   lag = 1L,
   join = 3L,
   alpha = 0.05,
-  iter = 999L
+  iter = 999L,
+  boot.type = c("mc", "sieve", "wild"),
+  max.lag = NULL
 ) {
   if (!is.numeric(trim) || is.complex(trim) || length(trim) != 1L ||
       !is.finite(trim) || trim <= 0 || trim >= 0.5) {
     stop("'trim' must be a single number in (0, 0.5).")
-  }
-  if (!is.numeric(lag) || is.complex(lag) || length(lag) != 1L ||
-      !lag %in% c(0L, 1L)) {
-    stop("'lag' must be zero or one.")
   }
   if (!is.numeric(join) || is.complex(join) || length(join) != 1L ||
       !is.finite(join) || join < 0 || join > .Machine$integer.max ||
@@ -114,10 +108,10 @@ bubble.dates.HLW <- function(
     stop("'join' must be a nonnegative integer.")
   }
   N <- length(y)
-  lag <- as.integer(lag)
   join <- as.integer(join)
   if (is.null(min.duration)) min.duration <- ceiling(log(N))
-  fit <- .psy.date(y, time, min.window, min.duration, alpha, iter, lag)
+  fit <- .psy.date(y, time, min.window, min.duration, alpha, iter, lag,
+                   match.arg(boot.type), max.lag)
   y <- as.numeric(y)
   time <- fit$profile$time
   runs <- fit$episodes
@@ -172,7 +166,6 @@ bubble.dates.HLW <- function(
   fit$bic <- bic
   fit$preliminary <- preliminary
   fit$trim <- trim
-  fit$lag <- lag
   fit$join <- join
   class(fit) <- "bt_bubbleDatesHLW"
   fit

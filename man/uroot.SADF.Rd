@@ -16,8 +16,12 @@ uroot.SADF(
   trim = 0.01 + 1.8/sqrt(length(y)),
   const = TRUE,
   add.p.value = TRUE,
-  boot.p = FALSE,
-  boot.iter = 999
+  boot.p = !is.null(boot.type),
+  boot.iter = 999,
+  lag = NULL,
+  boot.type = NULL,
+  max.lag = NULL,
+  alpha = 0.05
 )
 
 uroot.GSADF(
@@ -25,8 +29,12 @@ uroot.GSADF(
   trim = 0.01 + 1.8/sqrt(length(y)),
   const = TRUE,
   add.p.value = TRUE,
-  boot.p = FALSE,
-  boot.iter = 999
+  boot.p = !is.null(boot.type),
+  boot.iter = 999,
+  lag = NULL,
+  boot.type = NULL,
+  max.lag = NULL,
+  alpha = 0.05
 )
 
 uroot.STADF(
@@ -88,16 +96,30 @@ uroot.w.GSADF(
 \arguments{
 \item{y}{A time series of interest.}
 
-\item{trim}{A trimming parameter to determine the lower and upper bounds for
-a possible break point.}
+\item{trim}{Minimum window length as a fraction of the sample.}
 
-\item{const}{Whether the constant needs to be included.}
+\item{const}{Whether to account for a constant.}
 
-\item{add.p.value}{Whether the p-value is to be returned. This argument is
-needed to suppress the calculation of p-values during the precalculation of
-tables needed for the p-values estimating.}
+\item{add.p.value}{Return a tabulated p-value when available. For SADF
+and GSADF the tables apply to the default window and zero lags in
+the original regression specification.}
+
+\item{boot.p}{Compute a bootstrap p-value. Defaults to TRUE when
+\code{boot.type} is supplied. Set to FALSE to defer calibration to \code{\link[=bootstrap]{bootstrap()}}.}
 
 \item{boot.iter}{Number of bootstrapping iterations.}
+
+\item{lag}{Number of lagged changes in every ADF window. Defaults to
+zero for the ordinary and wild tests and to BIC selection for the sieve.}
+
+\item{boot.type}{\code{"wild"} for Gaussian multipliers on observed changes
+(the default with \code{boot.p = TRUE}), or \code{"sieve"} for serially correlated
+changes with constant innovation variance.}
+
+\item{max.lag}{Upper bound for BIC selection with \code{boot.type = "sieve"}.
+Defaults to \code{floor(8 * (length(y) / 100)^0.25)}, capped to keep
+positive residual degrees of freedom in the shortest window.
+Set \code{lag} instead to fix the order.}
 
 \item{omega.est}{Whether the variance of Nadaraya-Watson residuals should be
 used.}
@@ -125,8 +147,6 @@ estimated.}
 \item{iter}{Number of iterations.}
 }
 \value{
-\link{uroot.GSADF} returns an object of class \code{bt_SADF} and subclass \code{bt_GSADF}.
-
 \link{uroot.STADF} returns an object of type \code{bt_SADF} and subclass \code{bt_STADF}.
 It's a list of:
 \item{y}{}
@@ -197,15 +217,13 @@ if \code{urs} is \code{TRUE} the following items are also included:
 
 \link{uroot.w.GSADF} returns an object of type \code{bt_SADF} and subclass \code{bt_wGSADF}.
 
-\link{uroot.SADF} returns an object of type \code{bt_SADF}. It's a list of:
-\itemize{
-\item \code{y},
-\item \code{trim},
-\item \code{const},
-\item vector of \eqn{t}-values,
-\item the value of the corresponding test statistic,
-\item \eqn{p}-value if it was asked for.
-}
+\code{\link[=uroot.SADF]{uroot.SADF()}} and \code{\link[=uroot.GSADF]{uroot.GSADF()}} return the series, settings,
+fitted \code{lag}, window statistics (\code{t.values}), their maximum
+(\code{SADF.value} or \code{GSADF.value}) and, where applicable, \code{p.value}.
+With bootstrapping the result includes \code{boot.p.value}, the simulated
+statistics (\code{SADF.bootstrap.values} or \code{GSADF.bootstrap.values}),
+the corresponding \code{SADF.cr.value} or \code{GSADF.cr.value} and
+\code{is.explosive}. Rejection requires a statistic above the critical value.
 }
 \description{
 Supremum ADF tests
@@ -217,7 +235,7 @@ reindexing procedure by Cavaliere and Taylor (2008).
 
 Refactored original code by Kurozumi et al.
 
-This set of unit root tests are developed for testing for bubbles
+The time-transformed tests were developed for testing for bubbles
 under time-varying non-stationary volatility.
 Because the limiting distribution of the seminal Phillips et al. (2011) test
 depends on the variance function and usually requires a bootstrap implementation
@@ -228,11 +246,38 @@ and its limiting distribution coincides with that of the standard test
 under homoskedasticity, so that the test does not require computationally
 extensive methods for inference.
 
-\code{uroot.SADF} is a test statistic equal to the minimum value of \link{uroot.ADF} for
-subsamples starting at \eqn{t = 1}.
+\code{uroot.SADF} takes the largest right-tailed ADF t-statistic over windows
+starting at the first observation. \code{uroot.GSADF} also varies the start.
+The shortest window contains \code{floor(trim * length(y))} observed levels.
+A window of length \code{w} supplies \code{w - lag - 1} regression equations.
+Windows with singular regressors or zero residual variance return NA
+and are omitted from the maximum.
 
-\code{GSADF.test} is a generalized version of \code{SADF.test}. Subsamples are allowed
-to start at any point between 1 and \eqn{T (1 - trim)}.
+With \code{const = TRUE}, the ordinary and wild bootstrap tests centre the
+levels within each window as in \code{\link[=uroot.ADF]{uroot.ADF()}}. The sieve test fits an
+intercept in each ADF regression as in Pedersen and Schütte (2020).
+With \code{const = FALSE}, all three subtract the first observation of the
+full series and fit the regressions without an intercept.
+
+The sieve bootstrap estimates the unrestricted ADF regression on the
+full sample. It resamples centred residuals and filters them through
+the fitted AR model for the changes, discarding 2000 initial changes
+for positive lag orders. Each simulated series has a unit root and
+uses the observed window grid and lag order. Use \code{\link[=set.seed]{set.seed()}} for
+reproducible draws. A nonstationary fitted AR model stops the sieve
+bootstrap. A draw with no estimable window is redrawn up to 20 times.
+
+The bootstrap critical value is the order statistic at position
+\code{floor((1 - alpha) * boot.iter) + 1}. The sieve p-value counts draws
+at or above the observed statistic. The wild p-value counts strict
+exceedances, following the original test.
+}
+\examples{
+set.seed(42)
+y <- cumsum(arima.sim(list(ar = 0.6), n = 100))
+fit <- uroot.GSADF(y, boot.type = "sieve", boot.iter = 99)
+fit$lag
+fit$boot.p.value
 }
 \references{
 Cavaliere, Giuseppe, and A. M. Robert Taylor.
@@ -245,6 +290,11 @@ Harvey, David I., Stephen J. Leybourne, and Yang Zu.
 in the Presence of Deterministically Time-Varying Volatility.”
 Econometric Theory 36, no. 1 (February 2020): 122–69.
 https://doi.org/10.1017/S0266466619000057.
+
+Pedersen, T. Q., and E. C. M. Schütte (2020).
+Testing for explosive bubbles in the presence of autocorrelated innovations.
+Journal of Empirical Finance 58, 207--225.
+\url{https://doi.org/10.1016/j.jempfin.2020.06.002}.
 
 Kurozumi, Eiji, Anton Skrobotov, and Alexey Tsarev.
 “Time-Transformed Test for Bubbles under Non-Stationary Volatility.”

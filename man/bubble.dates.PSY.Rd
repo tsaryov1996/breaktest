@@ -9,7 +9,10 @@ bubble.dates.PSY(
   min.window = NULL,
   min.duration = NULL,
   alpha = 0.05,
-  iter = 999L
+  iter = 999L,
+  lag = NULL,
+  boot.type = c("mc", "sieve", "wild"),
+  max.lag = NULL
 )
 }
 \arguments{
@@ -21,16 +24,28 @@ with one value per observation. Defaults to the time index of a \code{ts}
 or to row numbers. Dates label observations; all windows use row counts.}
 
 \item{min.window}{Minimum number of regression equations in a window.
-The default is \code{floor((0.01 + 1.8 / sqrt(N)) * N)}, where \code{N} is the
-number of levels. The first tested endpoint is row \code{min.window + 1}.}
+The first tested endpoint is row \code{min.window + lag + 1}. The default
+uses \code{floor((0.01 + 1.8 / sqrt(N)) * N)} equations for \code{N} levels.
+With the sieve bootstrap the default counts levels instead, matching
+\code{\link[=uroot.GSADF]{uroot.GSADF()}}. An explicit \code{min.window} always counts equations.}
 
 \item{min.duration}{Minimum number of consecutive threshold exceedances
 to report an episode. Defaults to \code{round(log(N))}.}
 
 \item{alpha}{Significance level in (0, 1). Default is 0.05.}
 
-\item{iter}{Number of Monte Carlo simulations. Use \code{\link[=set.seed]{set.seed()}}
+\item{iter}{Number of simulations. Use \code{\link[=set.seed]{set.seed()}}
 before calling the function to reproduce the simulated critical values.}
+
+\item{lag}{Number of lagged changes. Defaults to zero, or to BIC selection
+with the sieve bootstrap.}
+
+\item{boot.type}{Calibration for both global and endpoint critical values.
+Use \code{"mc"} for Gaussian random walks (default), \code{"sieve"} for serially
+correlated changes or \code{"wild"} for changes with time-varying variance.}
+
+\item{max.lag}{Upper bound for BIC selection when \code{boot.type = "sieve"}
+and \code{lag = NULL}. See \code{\link[=uroot.GSADF]{uroot.GSADF()}}.}
 }
 \value{
 An object of class \code{bt_bubbleDatesPSY} containing:
@@ -41,7 +56,7 @@ An object of class \code{bt_bubbleDatesPSY} containing:
 \code{critical.value}. Untested rows are retained with NA entries.
 \item \code{GSADF.value}, \code{GSADF.cr.value}, \code{is.explosive}: the global statistic,
 its critical value, and the decision.
-\item \code{min.window}, \code{min.duration}, \code{alpha}, \code{iter}: the settings used.
+\item \code{min.window}, \code{min.duration}, \code{alpha}, \code{iter}, \code{lag}, \code{boot.type}: the settings used.
 }
 }
 \description{
@@ -50,16 +65,17 @@ Apply the right-tailed GSADF test and date episodes using the backward SADF
 }
 \details{
 Each window fits a regression of first differences on an intercept and
-the lagged level, without additional lags. BSADF is the maximum
+the lagged level, with optional lagged changes. BSADF is the maximum
 right-tailed t-statistic over the windows ending at a given observation.
 GSADF is its maximum over all tested endpoints. Windows with unidentified
 coefficients or numerically zero residual variance are omitted. An
 endpoint with no usable windows has an NA statistic.
 
-Independent Gaussian random walks with the same sample size and window
-rule provide the global GSADF critical value and one BSADF critical value
-for each tested endpoint. This calibration assumes uncorrelated,
-homoskedastic innovations. An episode is reported only if the global test
+Each simulation supplies a global maximum and a BSADF statistic for
+each tested endpoint. The sieve bootstrap fits one AR model to the full
+sample and holds the lag fixed across windows and draws. Bootstrap
+thresholds use the available statistics at each endpoint.
+An episode is reported only if the global test
 rejects and its run of strict BSADF exceedances is long enough.
 
 \code{start} is the first row above the threshold, and \code{end} is the first row

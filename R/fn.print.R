@@ -35,12 +35,12 @@ print.bt_SADF <- function(x, ...) {
     cat("P-value:", x$p.value, "\n")
   }
 
+  if ("boot.p.value" %in% names(x)) {
+    cat("Bootstrap p-value:", x$boot.p.value, "\n")
+  }
+
   if ("is.explosive" %in% names(x)) {
-    cat(
-      "Current process is",
-      ifelse(x$is.explosive == 1, "", "not"),
-      "explosive\n"
-    )
+    cat("Current process is", ifelse(x$is.explosive == 1, "explosive", "not explosive"), "\n")
   }
 }
 

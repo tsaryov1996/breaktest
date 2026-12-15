@@ -23,6 +23,29 @@ Due to the fact that this package is not in CRAN yet you need to the following.
    ```
 
 
+## Testing for bubbles with serially correlated changes
+
+Use the sieve bootstrap in `uroot.SADF()` or `uroot.GSADF()` when changes
+in the series are autocorrelated. BIC selects the lag order once on the
+full sample. The test uses that order in every window and bootstrap draw.
+
+```r
+set.seed(42)
+y <- cumsum(arima.sim(list(ar = 0.6), n = 100))
+fit <- uroot.GSADF(y, boot.type = "sieve", boot.iter = 999)
+fit$lag
+fit$boot.p.value
+```
+
+Set `lag` to fix the order or `max.lag` to limit the BIC search.
+The sieve assumes constant innovation variance. For uncorrelated changes
+with time-varying variance, use `boot.type = "wild"`.
+
+With `const = TRUE`, the sieve fits an intercept in each window. The
+ordinary and wild tests follow `uroot.ADF()` and centre the levels instead.
+To defer simulation, fit with `boot.type = "sieve", boot.p = FALSE` and
+call `bootstrap(fit)` later. It uses the regression and lag stored in `fit`.
+
 ## Dating multiple explosive episodes
 
 `bubble.dates.PSY()` returns the start and end of each detected explosive
@@ -39,6 +62,10 @@ tail(fit$profile)
 Omit `time` to use the series index. `fit$profile` shows the BSADF statistic
 and its simulated critical value on each date. See `?bubble.dates.PSY` for
 a runnable example and the calibration assumptions.
+
+Use `boot.type = "sieve"` in `bubble.dates.PSY()` or `bubble.dates.HLW()`
+to calibrate both the global test and the thresholds by date. HLW uses
+one lag by default. Set `lag = NULL` in HLW to select the order by BIC.
 
 `bubble.dates.HLW()` uses upward BSADF episodes to choose date windows.
 Within each window it selects a model by BIC and estimates the regime dates.

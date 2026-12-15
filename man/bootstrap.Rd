@@ -7,7 +7,7 @@
 \alias{bootstrap.bt_SADF}
 \alias{bootstrap.bt_GSADF}
 \alias{bootstrap.bt_mdfCHLT}
-\title{Functions to receive bootstrapped p-values.}
+\title{Bootstrap p-values and critical values}
 \usage{
 bootstrap(obj, ...)
 
@@ -15,9 +15,9 @@ bootstrap(obj, ...)
 
 \method{bootstrap}{bt_kpss}(obj, iter = 999, boot.type = "sample")
 
-\method{bootstrap}{bt_SADF}(obj, iter = 999)
+\method{bootstrap}{bt_SADF}(obj, iter = 999, boot.type = obj$boot.type)
 
-\method{bootstrap}{bt_GSADF}(obj, iter = 999)
+\method{bootstrap}{bt_GSADF}(obj, iter = 999, boot.type = obj$boot.type)
 
 \method{bootstrap}{bt_mdfCHLT}(obj, iter = 999, y)
 }
@@ -30,30 +30,30 @@ bootstrap(obj, ...)
 \item \code{bt_mdfCHLT}.
 }}
 
+\item{...}{Additional arguments passed to the method for the fitted test.}
+
 \item{iter}{Number of bootstrapping iterations.}
 
 \item{y}{Original series, required for \code{bt_mdfCHLT} objects.}
 
-\item{boot.type}{Type of bootstrapping:
-\itemize{
-\item{"sample"}{sampling from residuals with replacement,}
-\item{"Cavaliere-Taylor"}{multiplying residuals by \eqn{N(0, 1)}-distributed}
-variable,
-\item{"Rademacher"}{multiplying residuals by Rademacher-distributed variable.}
-}}
+\item{boot.type}{For SADF and GSADF, choose \code{"wild"} or \code{"sieve"}.
+Defaults to the method specified in the test, or \code{"wild"} for older
+objects. The lag and regression specification stay fixed. For automatic
+sieve lag selection, set \code{boot.type = "sieve"} in \code{\link[=uroot.SADF]{uroot.SADF()}} or
+\code{\link[=uroot.GSADF]{uroot.GSADF()}} before calling \code{\link[=bootstrap]{bootstrap()}}.
+For KPSS, \code{"sample"} resamples residuals with replacement. Use
+\code{"Cavaliere-Taylor"} for standard normal multipliers or \code{"Rademacher"}
+for random signs.}
 }
 \value{
 Bootstrapped critical value or p-value.
 }
 \description{
-\code{bootstrap} is a generic function aimed to handle objects of classes provided in this package.
+Compute a bootstrap p-value or critical value for a fitted test.
 }
 \details{
-\code{bootstrap} is a generic function aimed to handle objects of classes provided in this package.
-Normally one should use special function parameters to obtain bootstrapped critical values or
-p-values (depends on test).
-If later you decide to calculate one then you call \code{bootstrap} function on the object
-with corresponding results.
+For subclasses of \code{bt_SADF} such as \code{bt_STADF}, the inherited method
+bootstraps the ordinary SADF statistic on the original series.
 
 For \code{uroot.CHLT(..., breaks = 2)} or \code{3}, uses the second-difference
 wild bootstrap of Algorithm 1 in Cavaliere et al. (2015), repeating

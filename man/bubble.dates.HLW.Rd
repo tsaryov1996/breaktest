@@ -12,7 +12,9 @@ bubble.dates.HLW(
   lag = 1L,
   join = 3L,
   alpha = 0.05,
-  iter = 999L
+  iter = 999L,
+  boot.type = c("mc", "sieve", "wild"),
+  max.lag = NULL
 )
 }
 \arguments{
@@ -24,9 +26,11 @@ for \code{lag = 1} and four for \code{lag = 0}.}
 with one value per observation. Defaults to the time index of a \code{ts}
 or to row numbers. Dates label observations. All windows use row counts.}
 
-\item{min.window}{Minimum number of usable regression equations in a window.
-The default is \code{floor((0.01 + 1.8 / sqrt(N)) * N)} for \code{N} levels.
-The first tested endpoint is row \code{min.window + lag + 1}.}
+\item{min.window}{Minimum number of regression equations in a window.
+The first tested endpoint is row \code{min.window + lag + 1}. The default
+uses \code{floor((0.01 + 1.8 / sqrt(N)) * N)} equations for \code{N} levels.
+With the sieve bootstrap the default counts levels instead, matching
+\code{\link[=uroot.GSADF]{uroot.GSADF()}}. An explicit \code{min.window} always counts equations.}
 
 \item{min.duration}{Minimum number of consecutive BSADF exceedances.
 Defaults to \code{ceiling(log(length(y)))}.}
@@ -38,15 +42,22 @@ fraction. Both minima are rounded down and bounded below by two.
 The final regime may be as short as one observation.}
 
 \item{lag}{Number of lagged differences in the preliminary ADF regression.
-Use one (the default) for the specification in HLW, or zero. The minimum
-window counts usable regression equations and must be at least \code{3 + lag}.}
+The default is one as in HLW. Set \code{lag = NULL} with the sieve bootstrap
+for BIC selection. The minimum window must supply at least \code{3 + lag} equations.}
 
 \item{join}{Maximum number of consecutive non-rejections between two
 qualifying preliminary runs to treat them as one episode. Default is 3.}
 
 \item{alpha}{Significance level in (0, 1). Default is 0.05.}
 
-\item{iter}{Number of Monte Carlo simulations. Default is 999.}
+\item{iter}{Number of simulations. Default is 999.}
+
+\item{boot.type}{Calibration for both global and endpoint critical values.
+Use \code{"mc"} for Gaussian random walks (default), \code{"sieve"} for serially
+correlated changes or \code{"wild"} for changes with time-varying variance.}
+
+\item{max.lag}{Upper bound for BIC selection when \code{boot.type = "sieve"}
+and \code{lag = NULL}. See \code{\link[=uroot.GSADF]{uroot.GSADF()}}.}
 }
 \value{
 An object of class \code{bt_bubbleDatesHLW} with:
@@ -69,7 +80,7 @@ the preliminary end, including any joined gaps.
 \item \code{profile}: BSADF statistics and critical values by observation.
 \item \code{GSADF.value}, \code{GSADF.cr.value}, \code{is.explosive}: the global test result.
 \item \code{min.window}, \code{min.duration}, \code{trim}, \code{lag}, \code{join},
-\code{alpha}, \code{iter}: settings used.
+\code{alpha}, \code{iter}, \code{boot.type}: settings used.
 }
 }
 \description{
@@ -78,10 +89,8 @@ select a model within each episode's window.
 }
 \details{
 The first step runs the global GSADF test and the BSADF dating procedure.
-Critical values are simulated from independent Gaussian random walks with
-the same lag and window rule. This calibration assumes uncorrelated,
-homoskedastic innovations. Use \code{\link[=set.seed]{set.seed()}} for
-reproducible results.
+It uses the same calibration options as \code{\link[=bubble.dates.PSY]{bubble.dates.PSY()}}.
+Use \code{\link[=set.seed]{set.seed()}} for reproducible results.
 
 Windows with linearly dependent regressors or zero residual variance
 are skipped. The function stops if no window yields a test statistic.
